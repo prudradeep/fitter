@@ -1,5 +1,6 @@
 ﻿param(
     [switch]$OfflineAdmin,
+    [switch]$SkipDefaultAppUser,
     [switch]$PrepackageDependencies,
     [string]$SeedIndexBundlePath = ""
 )
@@ -63,6 +64,10 @@ $isccArgs = @("/DInstallerPayloadPath=$payloadPath")
 if ($OfflineAdmin) {
     $isccArgs += "/DOfflineAdminInstaller"
     Write-Host "Building offline admin installer with SQLite and local seeding; MySQL is not packaged."
+}
+if ($SkipDefaultAppUser) {
+    $isccArgs += "/DSkipDefaultAppUser"
+    Write-Host "Building installer without a default app user."
 }
 if ($PrepackageDependencies) {
     $isccArgs += "/DPrepackageDependenciesInstaller"

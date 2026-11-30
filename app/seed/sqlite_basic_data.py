@@ -161,7 +161,7 @@ def validate_sqlite_offline_seed(*, require_reference_data: bool = True) -> dict
     minimums = {
         "countries": 6,
         "sectors": 3,
-        "regions": 94,
+        "regions": len(REGIONS),
         "country_sectors": 12,
         "evaluation_questions": 19,
         "question_options": 35,

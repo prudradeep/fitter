@@ -4,6 +4,7 @@ param(
     [string]$Version = "",
     [switch]$NoVersionBump,
     [switch]$OfflineAdmin,
+    [switch]$SkipDefaultAppUser,
     [switch]$PrepackageDependencies,
     [string]$SeedIndexBundlePath = ""
 )
@@ -39,6 +40,9 @@ if (-not $NoVersionBump) {
 $installerArgs = @{}
 if ($OfflineAdmin) {
     $installerArgs.OfflineAdmin = $true
+}
+if ($SkipDefaultAppUser) {
+    $installerArgs.SkipDefaultAppUser = $true
 }
 if ($PrepackageDependencies) {
     $installerArgs.PrepackageDependencies = $true

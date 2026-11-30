@@ -880,7 +880,11 @@ begin
     '  "SeedPromptsFromFiles": true,' + #13#10 +
     '  "ReindexSectorPrompts": true,' + #13#10 +
     '  "SeedMainKbFromFiles": true,' + #13#10 +
+#ifdef SkipDefaultAppUser
+    '  "SkipDefaultAppUser": true,' + #13#10 +
+#else
     '  "SkipDefaultAppUser": false,' + #13#10 +
+#endif
     '  "SkipReferenceData": false,' + #13#10 +
 #else
     '  "DisableSync": false,' + #13#10 +
@@ -939,6 +943,15 @@ begin
   else
   begin
 #ifdef OfflineAdminInstaller
+#ifdef SkipDefaultAppUser
+    MsgBox(
+      'Fitter FairImpact Platform offline setup completed.' + #13#10#13#10 +
+      'No default app user was created. Create your account from the sign-up screen when you first open the app.' + #13#10#13#10 +
+      'Bundled KB PDFs are being seeded into the local knowledge base in the background.',
+      mbInformation,
+      MB_OK
+    );
+#else
     if FileExists(CredentialsPath) and LoadStringFromFile(CredentialsPath, CredentialsText) then
     begin
       CredentialsForCopy := Trim(CredentialsText);
@@ -960,6 +973,7 @@ begin
         mbInformation,
         MB_OK
       );
+#endif
 #else
     MsgBox(
       'Fitter FairImpact Platform setup completed.' + #13#10#13#10 +
