@@ -2,6 +2,8 @@
 
 API developers: see the [Swagger and API usage guide](docs/API_USAGE_GUIDE.md) for the OpenAPI documents, endpoint reference, authentication, and request examples.
 
+Developers: see the [source code guide](docs/SOURCE_CODE_GUIDE.md) for the repository map, backend/frontend architecture, data flow, and packaging overview.
+
 Fitter FairImpact Platform is a FastAPI application for guided Twin-Transition policy
 analysis. It supports two deployment shapes:
 

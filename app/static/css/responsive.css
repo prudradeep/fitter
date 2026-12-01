@@ -197,6 +197,16 @@
   }
 }
 
+@media (max-height: 767px) and (min-width: 901px) {
+  .app-shell {
+    grid-template-rows: minmax(0, 1fr);
+  }
+
+  .stage-visual-panel {
+    min-height: 0;
+  }
+}
+
 @media (max-width: 560px) {
   body {
     overflow: auto;
