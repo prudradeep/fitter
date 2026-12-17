@@ -99,7 +99,10 @@ SYNC_BUNDLE = obj(
 )
 
 MANUAL_BODIES = {
-    ("post", "/login"): body(obj({"email": string(format="email"), "password": string(format="password")}, ["email", "password"]), "application/x-www-form-urlencoded"),
+    ("post", "/login"): body({"oneOf": [
+        obj({"email": string(format="email"), "password": string(format="password")}, ["email", "password"]),
+        obj({"email": string(format="email"), "login_confirmation_token": string()}, ["email", "login_confirmation_token"]),
+    ]}, "application/x-www-form-urlencoded"),
     ("post", "/signup"): body(obj({key: string() for key in ("email", "name", "designation", "organisation_type", "organisation_name", "password", "confirm_password")}, ["email", "name", "designation", "organisation_type", "organisation_name", "password", "confirm_password"]), "application/x-www-form-urlencoded"),
     ("post", "/api/chat"): body(CHAT, description="Send JSON for ordinary chat, or multipart/form-data to attach evidence and policy references. The multipart alternative is described in the API usage guide."),
     ("post", "/api/stats-deep-dive"): body(CHAT),
@@ -188,7 +191,16 @@ def enhance_main(spec: dict) -> dict:
     for path in ("/login", "/signup"):
         operation = spec["paths"][path]["post"]
         operation["description"] = "Send form data with Accept: application/json for a JSON response and session/CSRF cookies. Browser form submissions receive a 303 redirect."
-        operation["responses"]["200"] = {"description": "Authenticated JSON response.", "content": {"application/json": {"schema": auth_success}}}
+        success_schema = auth_success
+        if path == "/login":
+            confirmation_schema = obj({
+                "error": {"type": "boolean", "const": False},
+                "confirmation_required": {"type": "boolean", "const": True},
+                "detail": string(),
+                "login_confirmation_token": string(),
+            }, ["error", "confirmation_required", "detail", "login_confirmation_token"])
+            success_schema = {"oneOf": [auth_success, confirmation_schema]}
+        operation["responses"]["200"] = {"description": "Authenticated response or login confirmation prompt.", "content": {"application/json": {"schema": success_schema}}}
         operation["responses"]["303"] = {"description": "Browser form submission redirects to the app."}
         for code, description in (("400", "Invalid or incomplete form."), ("429", "Too many attempts.")):
             operation["responses"][code] = {"description": description, "content": {"application/json": {"schema": auth_error}}}
@@ -202,7 +214,9 @@ def enhance_main(spec: dict) -> dict:
             spec["paths"][path] = {"post": spec["paths"][path]["post"]}
             spec["paths"][path]["post"]["tags"] = ["Authentication"]
             spec["paths"][path]["post"]["description"] = (
-                "Submit email and password as form data. Swagger sends Accept: "
+                "Submit email and password as form data. When multiple logins are "
+                "disabled, the first response may request confirmation; resend the "
+                "login_confirmation_token to confirm. Swagger sends Accept: "
                 "application/json; on success the response sets the application session "
                 "and CSRF cookies, which the browser reuses for the read-only endpoints."
             )

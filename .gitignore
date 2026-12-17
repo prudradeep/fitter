@@ -16,6 +16,7 @@ data/service-runtime/
 data/backups/
 *_test_*.xlsx
 *.log
+*.zip
 build/
 dist/
 desktop/tauri/node_modules/

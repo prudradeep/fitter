@@ -81,6 +81,30 @@ def create_auth_token(user_id: str, session_version: int = 1) -> str:
     )
 
 
+def create_login_confirmation_token(user_id: str, session_version: int) -> str:
+    return URLSafeTimedSerializer(
+        get_settings().secret_key, salt="dr-transition-login-confirmation"
+    ).dumps({"user_id": str(user_id), "session_version": int(session_version or 1)})
+
+
+def login_confirmation_payload(token: str | None) -> dict[str, str | int] | None:
+    if not token:
+        return None
+    try:
+        payload = URLSafeTimedSerializer(
+            get_settings().secret_key, salt="dr-transition-login-confirmation"
+        ).loads(token, max_age=300)
+    except (BadSignature, SignatureExpired):
+        return None
+    if not isinstance(payload, dict):
+        return None
+    user_id = payload.get("user_id")
+    session_version = payload.get("session_version")
+    if not isinstance(user_id, str) or not user_id or not isinstance(session_version, int):
+        return None
+    return {"user_id": user_id, "session_version": session_version}
+
+
 def auth_payload_from_token(token: str | None) -> dict[str, str | int] | None:
     if not token:
         return None

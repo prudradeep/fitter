@@ -214,6 +214,7 @@ SYNC_MODE=server
 DATABASE_URL="mysql+pymysql://drtransition:<password>@<mysql-host>:3306/drtransition"
 DATABASE_AUTO_MIGRATE=false
 AUTH_COOKIE_SECURE=true
+ALLOW_MULTIPLE_LOGINS=true
 CSRF_PROTECTION_ENABLED=true
 CORS_ORIGINS="https://your-sync-host.example"
 STRUCTURED_LOGS=true

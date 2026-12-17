@@ -265,6 +265,17 @@
   color: #111827;
 }
 
+.auth-form a.secondary-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  border-radius: 9px;
+  color: #111827;
+  font-weight: 800;
+  text-decoration: none;
+}
+
 .auth-form .secondary-button:hover {
   background: #f8fafc;
 }

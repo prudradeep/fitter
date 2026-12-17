@@ -131,17 +131,28 @@
           {% if error and active_mode == "login" %}
             <p class="auth-error">{{ error }}</p>
           {% endif %}
+          {% if login_confirmation_message and active_mode == "login" %}
+            <p class="auth-error" role="alert">{{ login_confirmation_message }}</p>
+          {% endif %}
           <form class="auth-form" method="post" action="/login">
             <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
-            <label>
-              <span>Email</span>
-              <input name="email" type="email" autocomplete="email" value="{{ email or '' }}" required />
-            </label>
-            <label>
-              <span>Password</span>
-              <input name="password" type="password" autocomplete="current-password" required />
-            </label>
-            <button type="submit">Login</button>
+            {% if login_confirmation_token %}
+              <input type="hidden" name="login_confirmation_token" value="{{ login_confirmation_token }}" />
+              <input type="hidden" name="email" value="{{ email or '' }}" />
+            {% else %}
+              <label>
+                <span>Email</span>
+                <input name="email" type="email" autocomplete="email" value="{{ email or '' }}" required />
+              </label>
+              <label>
+                <span>Password</span>
+                <input name="password" type="password" autocomplete="current-password" required />
+              </label>
+            {% endif %}
+            <button type="submit">{% if login_confirmation_token %}Yes, log in here{% else %}Login{% endif %}</button>
+            {% if login_confirmation_token %}
+              <a class="secondary-button auth-cancel-login" href="/login">Cancel</a>
+            {% endif %}
           </form>
         </section>
 

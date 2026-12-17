@@ -74,6 +74,7 @@ class Settings(BaseSettings):
     secret_key: str = Field(default="development-only-secret")
     auth_cookie_secure: bool | None = None
     auth_cookie_max_age_seconds: int = 60 * 60 * 24 * 14
+    allow_multiple_logins: bool = True
     csrf_protection_enabled: bool | None = None
     database_auto_migrate: bool = False
 

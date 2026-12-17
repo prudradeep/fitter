@@ -1,14 +1,16 @@
 from fastapi import APIRouter, Depends, Request, status
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.auth import (
     CSRF_COOKIE_NAME,
     clear_auth_cookie,
+    create_login_confirmation_token,
     hash_password,
+    login_confirmation_payload,
     password_rule_errors,
     redirect_if_authenticated,
     set_auth_cookie,
@@ -57,6 +59,7 @@ async def login(
     form = await request.form()
     email = str(form.get("email") or "").strip().casefold()
     password = str(form.get("password") or "")
+    confirmation_token = str(form.get("login_confirmation_token") or "").strip()
     rate_limit_key = _login_rate_limit_key(request, email)
     retry_after = retry_after_seconds(rate_limit_key, db)
     if retry_after is not None:
@@ -67,9 +70,20 @@ async def login(
             status.HTTP_429_TOO_MANY_REQUESTS,
         )
 
-    user = db.scalar(select(AppUser).where(AppUser.email == email))
+    confirmation = login_confirmation_payload(confirmation_token)
+    if confirmation_token:
+        user = db.scalar(select(AppUser).where(AppUser.id == confirmation["user_id"])) if confirmation else None
+        credentials_valid = bool(
+            not settings.allow_multiple_logins
+            and confirmation
+            and user
+            and int(user.session_version or 1) == confirmation["session_version"]
+        )
+    else:
+        user = db.scalar(select(AppUser).where(AppUser.email == email))
+        credentials_valid = bool(user and verify_password(password, user.password_hash))
 
-    if user is None or not verify_password(password, user.password_hash):
+    if not credentials_valid or user is None:
         retry_after = record_failed_attempt(
             rate_limit_key,
             max_attempts=settings.login_rate_limit_attempts,
@@ -87,6 +101,57 @@ async def login(
         return _login_error(request, email, "Invalid email or password.", status.HTTP_400_BAD_REQUEST)
 
     reset_rate_limit(rate_limit_key, db)
+    if not settings.allow_multiple_logins:
+        if not confirmation_token:
+            detail = (
+                "This account may already be logged in on another location or device. "
+                "Are you sure you want to log in here? Continuing will sign out the other login."
+            )
+            if _json_requested(request):
+                return JSONResponse({
+                    "error": False,
+                    "confirmation_required": True,
+                    "detail": detail,
+                    "login_confirmation_token": create_login_confirmation_token(
+                        user.id, int(user.session_version or 1)
+                    ),
+                })
+            return _auth_template_response(
+                request,
+                "login.html",
+                {
+                    "page_title": "Fitter FairImpact Platform",
+                    "error": None,
+                    "login_confirmation_message": detail,
+                    "login_confirmation_token": create_login_confirmation_token(
+                        user.id, int(user.session_version or 1)
+                    ),
+                    "email": user.email,
+                    "values": {},
+                    "initial_step": 1,
+                    "auth_mode": "login",
+                    "auth_open": True,
+                    "coverage_map_rows": get_coverage_map_rows(),
+                },
+            )
+        # Atomic version bump also prevents two simultaneous confirmations from
+        # leaving both newly issued cookies valid.
+        expected_version = int(confirmation["session_version"])
+        result = db.execute(
+            update(AppUser)
+            .where(AppUser.id == user.id, AppUser.session_version == expected_version)
+            .values(session_version=AppUser.session_version + 1)
+        )
+        if result.rowcount != 1:
+            db.rollback()
+            return _login_error(
+                request,
+                email,
+                "This login confirmation has expired. Please sign in again.",
+                status.HTTP_400_BAD_REQUEST,
+            )
+        db.commit()
+        db.refresh(user)
     if _json_requested(request):
         return _auth_success_response(user, "Logged in.")
     response = RedirectResponse("/", status_code=status.HTTP_303_SEE_OTHER)

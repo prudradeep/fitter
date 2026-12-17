@@ -113,6 +113,7 @@ APP_ENV=production
 APP_DEBUG=false
 SECRET_KEY="<strong unique random secret>"
 AUTH_COOKIE_SECURE=true
+ALLOW_MULTIPLE_LOGINS=true
 CSRF_PROTECTION_ENABLED=true
 DATABASE_AUTO_MIGRATE=false
 STRUCTURED_LOGS=true
@@ -122,6 +123,10 @@ LLM_LOG_TO_DB=false
 LLM_LOG_INCLUDE_PAYLOADS=false
 CORS_ORIGINS="https://your-production-host.example"
 ```
+
+Set `ALLOW_MULTIPLE_LOGINS=false` to allow only one valid login per user. After
+the user confirms a new login, auth cookies issued by earlier logins are
+invalidated. The default is `true` to preserve concurrent logins.
 
 `DATABASE_AUTO_MIGRATE` must stay false outside development. Apply schema
 changes deliberately through the migration/seed commands during deployment,
