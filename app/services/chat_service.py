@@ -61,6 +61,7 @@ from app.services.chat_options import (
     exact_option_label,
     match_option_label,
     normalize,
+    normalize_for_match,
 )
 from app.services.chat_parsers import (
     is_llm_unavailable_response,
@@ -346,6 +347,7 @@ class ChatService(
     async def _chat_response(
         self, current_session_id: str, session: ChatSession, clean_message: str
     ) -> ChatResponse:
+        clean_message = self._resolve_plain_language_skip(session, clean_message)
         if (
             session.phase == "new_policy_target_group_pathway_input"
             and normalize(clean_message) == normalize("Skip this group")
@@ -2131,6 +2133,43 @@ class ChatService(
 
         labels.extend(self._other_nav_options(session, self._current_step(session)))
         return bool(labels and best_fuzzy_label(message, labels) is not None)
+
+    def _resolve_plain_language_skip(self, session: ChatSession, message: str) -> str:
+        """Route a clear skip request through the current step's existing action."""
+        request = normalize_for_match(message)
+        request = re.sub(r"^(?:please |i (?:want|would like) to )", "", request)
+        request = re.sub(r" please$", "", request)
+        skip_all = request in {
+            "skip all", "skip all groups", "skip all pathways",
+            "skip remaining pathways", "skip the remaining pathways", "skip the rest",
+        }
+        skip_current = request in {
+            "skip", "skip it", "skip this", "skip this step", "skip this question",
+            "skip this group", "skip this pathway", "skip the pathway",
+            "skip pathway description", "skip this pathway description",
+        }
+        if not (skip_all or skip_current):
+            return message
+        phase = str(session.phase or "")
+        if phase == "mitigation_dg_input" and session.mitigation_revision_stage in {
+            "benefit_pathway", "initial_benefit_pathway",
+        }:
+            return "Skip remaining pathways" if skip_all else "Skip pathway description"
+        if phase == "policy_adaptation_group_pathway_input":
+            return "Skip all groups" if skip_all else "Skip benefit pathway"
+        if phase == "policy_adaptation_question" and skip_current:
+            return "Skip this question"
+        labels = self._current_step_option_labels(session)
+        matching = [label for label in labels if normalize_for_match(label).startswith("skip")]
+        if skip_all:
+            matching = [label for label in matching if any(
+                word in normalize_for_match(label) for word in ("all", "remaining")
+            )]
+        else:
+            matching = [label for label in matching if not any(
+                word in normalize_for_match(label) for word in ("all", "remaining")
+            )]
+        return matching[0] if matching else message
 
     def _matches_current_step_option(self, session: ChatSession, message: str) -> bool:
         labels = self._current_step_option_labels(session)

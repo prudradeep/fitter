@@ -3877,14 +3877,17 @@ function setInputMode(mode = "text", step = "", options = [], session = appState
   const textareaMode = effectiveMode === "textarea";
   const optionsOnlyMode = effectiveMode === "options_only";
   const policyTypeMultiMode = effectiveMode === "policy_type_multi";
-  micButton.disabled = !micSupported || reasonEvidenceMode || evaluationMode;
+  const targetPopulationMultiMode = effectiveMode === "target_population_multi";
+  const selectionOnlyMode = optionsOnlyMode || policyTypeMultiMode || targetPopulationMultiMode;
+  chatForm.hidden = targetPopulationMultiMode;
+  micButton.disabled = !micSupported || reasonEvidenceMode || evaluationMode || selectionOnlyMode;
   const placeholder = placeholderForStep(step, options, session);
   messageInput.placeholder = placeholder;
   textareaInput.placeholder = placeholder;
   setReasonEvidencePlaceholders(step, effectiveMode);
   reasonEvidenceFields.classList.toggle("mitigation-mode", effectiveMode === "mitigation_measure");
-  messageInputRow.hidden = reasonEvidenceMode || evaluationMode || optionsOnlyMode || policyTypeMultiMode;
-  sendButton.hidden = policyTypeMultiMode || optionsOnlyMode;
+  messageInputRow.hidden = reasonEvidenceMode || evaluationMode || selectionOnlyMode;
+  sendButton.hidden = selectionOnlyMode;
   messageInput.hidden = textareaMode;
   textareaInput.hidden = !textareaMode;
   reasonEvidenceFields.hidden = !reasonEvidenceMode;
@@ -3910,7 +3913,7 @@ function setInputMode(mode = "text", step = "", options = [], session = appState
     evaluationReasonInput.value = "";
     evaluationEvidenceInput.value = "";
     scoreInput.focus();
-  } else if (optionsOnlyMode) {
+  } else if (selectionOnlyMode) {
     messageInput.value = "";
     textareaInput.value = "";
     reasonInput.value = "";

@@ -2256,6 +2256,10 @@
   background: #f8fafc;
 }
 
+.chat-form[hidden] {
+  display: none;
+}
+
 .message-input-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 42px;

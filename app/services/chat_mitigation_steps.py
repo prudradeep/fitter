@@ -3935,24 +3935,92 @@ class ChatMitigationStepsMixin:
             session_id, session, message=message,
         )
 
+    @staticmethod
+    def _policy_adaptation_advisory_question(
+        session: ChatSession, index: int, review: dict[str, object],
+    ) -> str:
+        detail = str(
+            review.get("policy_clarification") or ""
+            if review.get("policy_relevance") == "contradicted"
+            else review.get("clarification") or ""
+        ).strip()
+        if detail.endswith("?"):
+            return detail
+        hazard = session.selected_hazard or session.accepted_custom_hazard or "the selected hazard"
+        policy = session.selected_context_policy or "the selected policy"
+        if review.get("advisory_reason"):
+            return (
+                f"Which current requirement or gap in {policy} affects {hazard}, "
+                "and how does it cause or worsen that hazard?"
+                if index == 0 else
+                f"How does your proposed change to {policy} reduce {hazard}?"
+                if index == 1 else
+                "Which specific group faces the policy barrier, and how does it affect them?"
+            )
+        if not review.get("support_source_ids"):
+            return (
+                f"What source or concrete example supports the policy gap and its effect on {hazard}?"
+                if index == 0 else
+                f"What source or concrete example supports how the proposed change would reduce {hazard}?"
+                if index == 1 else
+                "What source or concrete example supports the barrier faced by this group?"
+            )
+        requirement = str(review.get("missing_requirement") or "").casefold()
+        if requirement == "hazard_pathway":
+            return f"How does the policy gap or proposed change affect {hazard}?"
+        if requirement in {"policy_connection", "policy_gap"}:
+            return f"Which current requirement or gap in {policy} does your answer address?"
+        return (
+            f"Which gap in {policy} contributes to {hazard}, and how?"
+            if index == 0 else
+            f"What change to {policy} do you propose, and how would it reduce {hazard}?"
+            if index == 1 else
+            "Which group faces the barrier, and what is the barrier?"
+        )
+
+    @staticmethod
+    def _policy_adaptation_extract_types(answer: str) -> list[str]:
+        labels = ["Regulation", "Economic incentives", "Public services", "Information/education"]
+        normalized = normalize_for_match(answer)
+        return [
+            label for label in labels
+            if re.search(rf"(?<!\w){re.escape(normalize_for_match(label))}(?!\w)", normalized)
+        ]
+
     def _policy_adaptation_question_response(
         self, session_id: str, session: ChatSession, *, evidence: bool = False,
         error: bool = False, message: str = "",
     ) -> ChatResponse:
         index = min(session.policy_adaptation_index, 2)
         stage = session.policy_adaptation_question_stage
-        if stage == f"question{index + 1}_advisory_clarification":
+        if index == 1 and stage == "question2_type_confirmation":
+            types = session.policy_adaptation_types or []
             return ChatResponse(
                 session_id=session_id, step=session.phase,
                 bot_message=markdown_to_html(
                     (message + "\n\n" if message else "")
-                    + "Please provide any clarification for your answer to this question."
+                    + "I found these policy adjustment types in your answer: "
+                    + ", ".join(f"**{label}**" for label in types)
+                    + ". Are these the types you intended?"
+                ),
+                options=[Option(id=1, label="Yes, confirm types"),
+                         Option(id=2, label="No, revise my answer")],
+                session=session.summary(), input_mode="textarea", error=error,
+            )
+        if stage == f"question{index + 1}_advisory_clarification":
+            review = getattr(session, "policy_adaptation_pending_review", {}) or {}
+            question = self._policy_adaptation_advisory_question(session, index, review)
+            return ChatResponse(
+                session_id=session_id, step=session.phase,
+                bot_message=markdown_to_html(
+                    (message + "\n\n" if message else "")
+                    + f"Please clarify: {question}"
                 ), options=[], session=session.summary(), input_mode="textarea", error=error,
             )
         if stage == f"question{index + 1}_advisory_decision":
             review = getattr(session, "policy_adaptation_pending_review", {}) or {}
             detail = str(
-                review.get("policy_clarification")
+                review.get("policy_clarification") or ""
                 if review.get("policy_relevance") == "contradicted"
                 else review.get("clarification") or ""
             ).strip()
@@ -3965,6 +4033,10 @@ class ChatMitigationStepsMixin:
                 prompt += f"\n\n{detail}"
             elif not review.get("support_source_ids"):
                 prompt += "\n\nThe available sources did not independently verify all factual claims."
+            prompt += (
+                "\n\n**Clarification question:** "
+                + self._policy_adaptation_advisory_question(session, index, review)
+            )
             prompt += "\n\nContinue with this answer or provide clarification?"
             return ChatResponse(
                 session_id=session_id, step=session.phase,
@@ -4035,13 +4107,14 @@ class ChatMitigationStepsMixin:
                 "and explain how it supports your answer."
             )
         else:
-            prompt = f"**Question {index + 1} of 3**\n\n{_ADAPTATION_QUESTIONS[index]}"
+            heading = "Question 3 of 3: Target population" if index == 2 else f"Question {index + 1} of 3"
+            prompt = f"**{heading}**\n\n{_ADAPTATION_QUESTIONS[index]}"
         if not evidence and index == 2 and session.policy_adaptation_question_stage == "target_population_barrier":
             groups = ", ".join(session.policy_adaptation_target_groups or [])
             prompt = (
-                "**Question 3 of 3**\n\n"
+                "**Question 3 of 3: Target population**\n\n"
                 f"For the selected target groups ({groups}), explain the barrier each group faces and how the adapted policy should address it."
-                if groups else f"**Question 3 of 3**\n\n{_ADAPTATION_QUESTIONS[2]}"
+                if groups else f"**Question 3 of 3: Target population**\n\n{_ADAPTATION_QUESTIONS[2]}"
             )
         return ChatResponse(
             session_id=session_id,
@@ -4061,7 +4134,7 @@ class ChatMitigationStepsMixin:
             session.policy_adaptation_question_stage = "target_population_barrier"
             return self._policy_adaptation_question_response(session_id, session)
         message = (
-            f"**Question 3 of 3**\n\nSelect the target population group(s) the adapted policy should better reach.\n\n"
+            f"**Question 3 of 3: Target population**\n\nSelect the target population group(s) the adapted policy should better reach.\n\n"
             f"**{question['question']}**"
         )
         if error_reason:
@@ -4099,6 +4172,37 @@ class ChatMitigationStepsMixin:
         session.policy_adaptation_group_pathway_pending = None
         session.policy_adaptation_group_pathway_stage = None
         return await self._continue_policy_adaptation_group_pathways(session_id, session)
+
+    @staticmethod
+    def _policy_adaptation_pathway_groups(session: ChatSession) -> list[list[str]]:
+        grouped: dict[str, list[str]] = {}
+        for selected in session.policy_adaptation_target_groups or []:
+            question = selected.rsplit(": ", 1)[0] if ": " in selected else "Target population"
+            grouped.setdefault(question, []).append(selected)
+        return list(grouped.values())
+
+    async def _find_prior_user_pathway(self, session: ChatSession, groups: list[str]) -> str:
+        answers = [str(value).strip() for value in (session.policy_adaptation_answers or [])[:2] if str(value).strip()]
+        earlier = session.policy_adaptation_group_pathway_inputs or {}
+        if not answers and not earlier:
+            return ""
+        response = await ask_llm_chat(
+            context=(
+                "Find a common benefit pathway already stated by the user for every selected target population. "
+                "Use only prior user answers and prior user pathways. The pathway must name a proposed policy "
+                "change and explain how it benefits each selected population. Do not infer missing links or "
+                "invent details. If no such pathway is stated, return found=false. Return JSON only: "
+                '{"found":boolean,"pathway":string}.'
+            ),
+            messages=[{"role": "user", "content": json.dumps({
+                "selected_target_populations": groups,
+                "previous_user_answers": answers,
+                "previous_user_pathways": earlier,
+            }, ensure_ascii=False)}],
+            temperature=0.0, max_tokens=300, response_format="json",
+        )
+        payload = None if is_llm_unavailable_response(response) else parse_json_object(response)
+        return str(payload.get("pathway") or "").strip() if isinstance(payload, dict) and payload.get("found") is True else ""
 
     async def _find_policy_adaptation_group_pathway(
         self, session: ChatSession, group: str,
@@ -4165,11 +4269,11 @@ class ChatMitigationStepsMixin:
         self, session_id: str, session: ChatSession, *, evidence: bool = False,
         error: bool = False, message: str = "",
     ) -> ChatResponse:
-        groups = session.policy_adaptation_target_groups or []
+        grouped = self._policy_adaptation_pathway_groups(session)
         index = int(session.policy_adaptation_group_pathway_index or 0)
-        if index >= len(groups):
+        if index >= len(grouped):
             return self._policy_adaptation_question_response(session_id, session)
-        group = groups[index]
+        group = ", ".join(grouped[index])
         session.phase = (
             "policy_adaptation_group_pathway_evidence" if evidence
             else "policy_adaptation_group_pathway_input"
@@ -4182,13 +4286,20 @@ class ChatMitigationStepsMixin:
             options = [Option(id=1, label="Continue without evidence")]
             mode = "evidence_only"
         else:
+            prior_answer_note = (
+                "I checked your previous answers, including the pathway you just submitted. "
+                "I could not find a complete pathway for these selected populations.\n\n"
+                if index > 0 and session.policy_adaptation_group_pathway_inputs else ""
+            )
             prompt = (
-                f"**Question 3 of 3 — Benefit pathway {index + 1} of {len(groups)}**\n\n"
-                f"How will the proposed policy adjustment benefit **{group}**? Describe the specific "
-                "change and how it leads to a benefit for this group."
+                "**Question 3 of 3: Describe Benefit Pathway**\n\n"
+                + prior_answer_note
+                + "How will the proposed policy adjustment benefit these selected target populations? "
+                "Describe the change and how it leads to a benefit for them.\n\n"
+                f"**Selected target populations:** {group}"
             )
             options = [
-                Option(id=1, label="Skip this group"),
+                Option(id=1, label="Skip benefit pathway"),
                 Option(id=2, label="Skip all groups"),
             ]
             mode = "textarea"
@@ -4224,15 +4335,16 @@ class ChatMitigationStepsMixin:
     async def _handle_policy_adaptation_group_pathway_input(
         self, session_id: str, session: ChatSession, message: str,
     ) -> ChatResponse:
-        groups = session.policy_adaptation_target_groups or []
+        grouped = self._policy_adaptation_pathway_groups(session)
         index = int(session.policy_adaptation_group_pathway_index or 0)
+        current = grouped[index] if index < len(grouped) else []
         pathway_stage = session.policy_adaptation_group_pathway_stage
         if pathway_stage == "advisory_decision":
             action = normalize(message)
             if action == normalize("Continue"):
                 session.policy_adaptation_group_pathway_stage = None
                 return await self._store_policy_adaptation_group_pathway(
-                    session_id, session, groups[index],
+                    session_id, session, ", ".join(current),
                     str(session.policy_adaptation_group_pathway_pending or "").strip(),
                     evidence="", verified=False,
                 )
@@ -4241,6 +4353,16 @@ class ChatMitigationStepsMixin:
                 return self._policy_adaptation_group_pathway_advisory(
                     session_id, session, entering_clarification=True,
                 )
+            if message.strip():
+                session.policy_adaptation_group_pathway_stage = None
+                combined = "\n".join(filter(None, (
+                    str(session.policy_adaptation_group_pathway_pending or "").strip(),
+                    f"Clarification: {message.strip()}",
+                )))
+                return await self._store_policy_adaptation_group_pathway(
+                    session_id, session, ", ".join(current), combined,
+                    evidence="", verified=False,
+                )
             return self._policy_adaptation_group_pathway_advisory(session_id, session)
         if pathway_stage == "advisory_clarification" and not message.strip():
             return self._policy_adaptation_group_pathway_advisory(
@@ -4248,24 +4370,30 @@ class ChatMitigationStepsMixin:
             )
         if pathway_stage == "advisory_clarification":
             session.policy_adaptation_group_pathway_stage = None
-        if index >= len(groups):
+            combined = "\n".join(filter(None, (
+                str(session.policy_adaptation_group_pathway_pending or "").strip(),
+                f"Clarification: {message.strip()}",
+            )))
+            return await self._store_policy_adaptation_group_pathway(
+                session_id, session, ", ".join(current), combined,
+                evidence="", verified=False,
+            )
+        if index >= len(grouped):
             return await self._finish_policy_adaptation_group_pathways(session_id, session)
-        group = groups[index]
-        if normalize(message) == normalize("Skip all groups"):
+        group = ", ".join(current)
+        skip_all = normalize(message) == normalize("Skip all groups")
+        if normalize(message) in {
+            normalize("Skip benefit pathway"), normalize("Skip all groups"),
+            normalize("Skip this group"),
+        }:
             skipped = list(session.policy_adaptation_group_pathway_skipped or [])
-            for remaining_group in groups[index:]:
+            remaining = grouped[index:] if skip_all else [current]
+            for remaining_group in (group for question_groups in remaining for group in question_groups):
                 if remaining_group not in skipped:
                     skipped.append(remaining_group)
             session.policy_adaptation_group_pathway_skipped = skipped
-            session.policy_adaptation_group_pathway_index = len(groups)
+            session.policy_adaptation_group_pathway_index = len(grouped) if skip_all else index + 1
             session.policy_adaptation_group_pathway_pending = None
-            return await self._finish_policy_adaptation_group_pathways(session_id, session)
-        if normalize(message) == normalize("Skip this group"):
-            skipped = list(session.policy_adaptation_group_pathway_skipped or [])
-            if group not in skipped:
-                skipped.append(group)
-            session.policy_adaptation_group_pathway_skipped = skipped
-            session.policy_adaptation_group_pathway_index = index + 1
             return await self._continue_policy_adaptation_group_pathways(session_id, session)
         combined = "\n".join(value for value in (
             str(session.policy_adaptation_group_pathway_pending or "").strip(), message.strip()
@@ -4306,11 +4434,11 @@ class ChatMitigationStepsMixin:
     async def _handle_policy_adaptation_group_pathway_evidence(
         self, session_id: str, session: ChatSession, message: str,
     ) -> ChatResponse:
-        groups = session.policy_adaptation_target_groups or []
+        grouped = self._policy_adaptation_pathway_groups(session)
         index = int(session.policy_adaptation_group_pathway_index or 0)
-        if index >= len(groups):
+        if index >= len(grouped):
             return await self._finish_policy_adaptation_group_pathways(session_id, session)
-        group = groups[index]
+        group = ", ".join(grouped[index])
         pathway = str(session.policy_adaptation_group_pathway_pending or "").strip()
         skip_evidence = normalize(message) == normalize("Continue without evidence")
         evidence = "" if skip_evidence else normalize_evidence_message(message)
@@ -4370,9 +4498,9 @@ class ChatMitigationStepsMixin:
             )
         response = await ask_llm_chat(
             context=(
-                "Validate one user-described benefit pathway for a selected target group in an existing-policy "
+                "Validate one user-described common benefit pathway for all selected target groups in an existing-policy "
                 "adaptation flow. Check that it is clear and specific, explains how the proposed adjustment "
-                "causes a benefit for this exact group, addresses the selected hazard, and is relevant to the "
+                "causes a benefit for the selected groups, addresses the selected hazard, and is relevant to the "
                 "validated policy gap. It must tie or backtrack to a real mechanism in the selected policy and "
                 "an objective or mechanism supporting the adjustment. Ask one focused clarification if any "
                 "link is vague, generalized, unsupported by policy material, or missing. Separately decide "
@@ -4434,42 +4562,50 @@ class ChatMitigationStepsMixin:
         *, evidence: str, verified: bool,
     ) -> ChatResponse:
         inputs = dict(session.policy_adaptation_group_pathway_inputs or {})
-        inputs[group] = pathway if verified else f"User-provided, not independently verified: {pathway}"
+        grouped = self._policy_adaptation_pathway_groups(session)
+        index = int(session.policy_adaptation_group_pathway_index or 0)
+        current = grouped[index] if index < len(grouped) else []
+        for selected_group in current:
+            inputs[selected_group] = pathway if verified else f"User-provided, not independently verified: {pathway}"
         session.policy_adaptation_group_pathway_inputs = inputs
         evidence_map = dict(session.policy_adaptation_group_pathway_evidence or {})
         if evidence:
-            evidence_map[group] = evidence
+            for selected_group in current:
+                evidence_map[selected_group] = evidence
         session.policy_adaptation_group_pathway_evidence = evidence_map
         if not verified:
             unverified = list(session.policy_adaptation_group_pathway_unverified or [])
-            if group not in unverified:
-                unverified.append(group)
+            for selected_group in current:
+                if selected_group not in unverified:
+                    unverified.append(selected_group)
             session.policy_adaptation_group_pathway_unverified = unverified
         session.policy_adaptation_group_pathway_pending = None
-        session.policy_adaptation_group_pathway_index = int(session.policy_adaptation_group_pathway_index or 0) + 1
+        session.policy_adaptation_group_pathway_index = index + 1
         return await self._continue_policy_adaptation_group_pathways(session_id, session)
 
     async def _continue_policy_adaptation_group_pathways(
         self, session_id: str, session: ChatSession,
     ) -> ChatResponse:
-        groups = session.policy_adaptation_target_groups or []
-        while int(session.policy_adaptation_group_pathway_index or 0) < len(groups):
+        grouped = self._policy_adaptation_pathway_groups(session)
+        while int(session.policy_adaptation_group_pathway_index or 0) < len(grouped):
             index = int(session.policy_adaptation_group_pathway_index or 0)
-            group = groups[index]
+            current = grouped[index]
             try:
-                pathway = await self._find_policy_adaptation_group_pathway(session, group)
-                if pathway:
-                    review = await self._review_policy_adaptation_group_pathway(
-                        session, group, pathway,
-                    )
-                    if review.get("status") == "clear" and review.get("supported"):
-                        inputs = dict(session.policy_adaptation_group_pathway_inputs or {})
-                        inputs[group] = pathway
-                        session.policy_adaptation_group_pathway_inputs = inputs
-                        session.policy_adaptation_group_pathway_index = index + 1
-                        continue
+                pathway = await self._find_prior_user_pathway(session, current)
             except Exception:
-                logger.exception("Could not find an existing benefit pathway for %s", group)
+                logger.exception("Could not inspect previous answers for a benefit pathway")
+                pathway = ""
+            if pathway:
+                inputs = dict(session.policy_adaptation_group_pathway_inputs or {})
+                unverified = list(session.policy_adaptation_group_pathway_unverified or [])
+                for selected_group in current:
+                    inputs[selected_group] = f"User-provided, not independently verified: {pathway}"
+                    if selected_group not in unverified:
+                        unverified.append(selected_group)
+                session.policy_adaptation_group_pathway_inputs = inputs
+                session.policy_adaptation_group_pathway_unverified = unverified
+                session.policy_adaptation_group_pathway_index = index + 1
+                continue
             return self._policy_adaptation_group_pathway_prompt(session_id, session)
         return await self._finish_policy_adaptation_group_pathways(session_id, session)
 
@@ -4478,8 +4614,16 @@ class ChatMitigationStepsMixin:
     ) -> ChatResponse:
         pathways = session.policy_adaptation_group_pathway_inputs or {}
         skipped = session.policy_adaptation_group_pathway_skipped or []
-        lines = [f"- {group}: {pathway}" for group, pathway in pathways.items()]
-        lines.extend(f"- {group}: pathway skipped by user" for group in skipped)
+        common_pathway = next(iter(pathways.values()), "")
+        if pathways and all(pathway == common_pathway for pathway in pathways.values()):
+            lines = [
+                f"- Selected target populations: {', '.join(pathways)}",
+                f"- Common benefit pathway: {common_pathway}",
+            ]
+        else:
+            lines = [f"- {group}: {pathway}" for group, pathway in pathways.items()]
+        if skipped:
+            lines.append(f"- Pathway skipped for: {', '.join(skipped)}")
         q3 = "Target-group benefit pathways:\n" + "\n".join(lines)
         answers = list(session.policy_adaptation_answers or [])
         answers.extend([""] * max(0, 2 - len(answers)))
@@ -4931,6 +5075,25 @@ class ChatMitigationStepsMixin:
         index = session.policy_adaptation_index
         stage = session.policy_adaptation_question_stage
         advisory_clarification = ""
+        if exact_option_label(message, POLICY_ADAPTATION_SKIP_OPTIONS):
+            return await self._skip_policy_adaptation_question(session_id, session)
+        if index == 1 and stage == "question2_type_confirmation":
+            action = normalize(message)
+            if action == normalize("Yes, confirm types"):
+                return await self._store_policy_adaptation_answer(
+                    session_id, session, index,
+                    str(session.policy_adaptation_pending_answer or "").strip(), "", {},
+                )
+            elif action == normalize("No, revise my answer"):
+                session.policy_adaptation_types = None
+                session.policy_adaptation_pending_answer = None
+                session.policy_adaptation_question_stage = None
+                return self._policy_adaptation_question_response(session_id, session)
+            else:
+                return self._policy_adaptation_question_response(
+                    session_id, session, error=True,
+                    message="Confirm the extracted types or revise your answer.",
+                )
         if stage == f"question{index + 1}_advisory_decision":
             action = normalize(message)
             if action == normalize("Continue"):
@@ -4944,10 +5107,17 @@ class ChatMitigationStepsMixin:
                     f"question{index + 1}_advisory_clarification"
                 )
                 return self._policy_adaptation_question_response(session_id, session)
-            return self._policy_adaptation_question_response(
-                session_id, session, error=True,
-                message="Choose Continue or Provide clarification.",
-            )
+            # The advisory accepts free text as well as its two buttons.
+            # Treat a typed response as the requested clarification.
+            if message.strip():
+                advisory_clarification = message.strip()
+                stage = None
+                session.policy_adaptation_question_stage = None
+            else:
+                return self._policy_adaptation_question_response(
+                    session_id, session, error=True,
+                    message="Choose Continue or provide clarification.",
+                )
         if stage == f"question{index + 1}_advisory_clarification":
             if not message.strip():
                 return self._policy_adaptation_question_response(
@@ -4970,8 +5140,6 @@ class ChatMitigationStepsMixin:
             return await self._handle_policy_adaptation_population_selection(
                 session_id, session, message
             )
-        if exact_option_label(message, POLICY_ADAPTATION_SKIP_OPTIONS):
-            return await self._skip_policy_adaptation_question(session_id, session)
         if index not in range(3):
             session.policy_adaptation_index = 0
             session.phase = "policy_adaptation_question"
@@ -4984,6 +5152,13 @@ class ChatMitigationStepsMixin:
                 original, f"Clarification: {advisory_clarification}",
             )))
             session.policy_adaptation_pending_answer = answer
+            # The advisory is optional. Once the user has answered its question,
+            # save the combined answer instead of presenting the same advisory
+            # again when the external check remains unavailable or inconclusive.
+            return await self._store_policy_adaptation_answer(
+                session_id, session, index, answer, "",
+                getattr(session, "policy_adaptation_pending_review", {}) or {},
+            )
         if not evidence and index == 2 and stage == "target_population_barrier":
             answer = (
                 f"Target groups selected: {', '.join(session.policy_adaptation_target_groups or [])}.\n"
@@ -4994,6 +5169,13 @@ class ChatMitigationStepsMixin:
                 session_id, session, evidence=evidence, error=True,
                 message="Please enter an answer, or choose Skip this question.",
             )
+        if index == 1 and not evidence:
+            extracted_types = self._policy_adaptation_extract_types(answer)
+            if extracted_types:
+                session.policy_adaptation_types = extracted_types
+                session.policy_adaptation_pending_answer = answer
+                session.policy_adaptation_question_stage = "question2_type_confirmation"
+                return self._policy_adaptation_question_response(session_id, session)
         clarification_history = list(session.policy_adaptation_clarification_history or [])
         if not evidence and clarification_history:
             previous = clarification_history[-1]

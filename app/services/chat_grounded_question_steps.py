@@ -872,6 +872,8 @@ class ChatGroundedQuestionStepsMixin:
             "refresh",
             "later",
             "own",
+            "select",
+            "choose",
         }
         if not any(term in normalized.split() for term in workflow_terms):
             return False
@@ -890,6 +892,10 @@ class ChatGroundedQuestionStepsMixin:
                 "start mitigation planning",
                 "refresh hazards",
                 "refresh dgs",
+                "select a hazard",
+                "select one of the hazards",
+                "choose a hazard",
+                "choose one of the hazards",
             )
         ):
             return True

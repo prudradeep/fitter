@@ -1,6 +1,6 @@
 [WF1] Current workflow step: the user has already selected a country, region, and sector. The tool is showing suggested hazards for that selected context. The user can ask a question about the page or choose one of the visible workflow options.
 
-[WF2] Start Mitigation Planning: this option moves the user forward from the hazard list into mitigation planning. The next screen asks the user to choose a hazard/profile first, because mitigation measures must be tied to a selected hazard and affected groups.
+[WF2] To select one of the suggested hazards shown on this page, first choose Start Mitigation Planning. The next screen presents selectable hazards/profiles; choose the hazard there. The suggested hazard descriptions on the current overview are not direct selection controls. After selecting a hazard, the user can continue toward a mitigation measure tied to that hazard and its affected groups. If asked how to select a hazard, give these steps first.
 
 [WF3] Add a new Hazard: yes, the user can add their own hazard. This option is for cases where the listed hazards do not capture the risk the user wants to work with. Choosing it does not immediately save a hazard. It opens a hazard creation step where the user types a concise hazard description.
 

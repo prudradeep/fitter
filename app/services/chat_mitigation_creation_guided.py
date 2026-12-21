@@ -2747,7 +2747,12 @@ class ChatMitigationCreationGuidedMixin:
                 {"field": "Input", "value": field},
                 {"field": "Context used", "value": value},
             ])
-        measure = session.pending_mitigation_measure or session.mitigation_measure or "Not provided"
+        measure = (
+            ", ".join(session.policy_adaptation_types or [])
+            or session.pending_mitigation_measure
+            or session.mitigation_measure
+            or "Not provided"
+        )
         mechanisms = "; ".join(session.mitigation_mechanisms or []) or "Not provided"
         reflection = session.mitigation_mechanism_reflection or "Not confirmed"
         evidence_value = str(session.pending_mitigation_evidence or "Not provided")
@@ -2975,7 +2980,12 @@ class ChatMitigationCreationGuidedMixin:
         )
         session.phase = "mitigation_dg_input"
         group = session.mitigation_dg_pathway_groups[0]
-        measure = session.pending_mitigation_measure or session.mitigation_measure or "this measure"
+        measure = (
+            ", ".join(session.policy_adaptation_types or [])
+            or session.pending_mitigation_measure
+            or session.mitigation_measure
+            or "this measure"
+        )
         confirmation_context = (
             "You confirmed the disadvantaged groups benefited. " if not initial else ""
         )
@@ -3252,10 +3262,19 @@ class ChatMitigationCreationGuidedMixin:
         pathway_review_stages = {
             "benefit_pathway_review", "initial_benefit_pathway_review",
         }
-        skip_pathway = action == normalize("Skip pathway description")
-        skip_all_pathways = action in {
-            normalize("Skip all groups"),
-            normalize("Skip remaining pathways"),
+        skip_request = normalize_for_match(message)
+        skip_request = re.sub(
+            r"^(?:please |i (?:want|would like) to )", "", skip_request,
+        )
+        skip_request = re.sub(r" please$", "", skip_request)
+        skip_pathway = skip_request in {
+            "skip", "skip it", "skip this", "skip this step", "skip this question",
+            "skip this pathway", "skip the pathway", "skip pathway description",
+            "skip this pathway description",
+        }
+        skip_all_pathways = skip_request in {
+            "skip all groups", "skip remaining pathways", "skip all pathways",
+            "skip the remaining pathways", "skip the rest",
         }
         if (
             (skip_pathway or skip_all_pathways)

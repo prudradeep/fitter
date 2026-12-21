@@ -313,6 +313,19 @@ class OpenConversationFlowActionTests(unittest.TestCase):
         self.assertIn("keep the user on the same hazard listing step", context)
         self.assertIn("answer yes", context)
 
+    def test_hazard_selection_help_points_to_start_mitigation_planning(self):
+        session = ChatSession(phase="hazards", country="Germany", sector="Energy")
+        service = ChatService.__new__(ChatService)
+
+        self.assertTrue(
+            service._is_workflow_help_question(
+                session, "How do I select one of the hazards above?"
+            )
+        )
+        context = service._workflow_help_context(session)
+        self.assertIn("first choose Start Mitigation Planning", context)
+        self.assertIn("not direct selection controls", context)
+
     def test_can_add_my_own_hazard_is_workflow_help_question(self):
         engine = _OpenConversationSelectionEngine()
         session = engine._session_from_state(

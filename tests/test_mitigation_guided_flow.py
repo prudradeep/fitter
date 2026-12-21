@@ -34,6 +34,24 @@ class MitigationGuidedFlowTests(unittest.TestCase):
         summary = run(self.service._generate_guided_summary(self.session))
         self.assertIn("Disadvantaged group evidence:** 0 of 1", summary)
 
+    def test_summary_uses_confirmed_policy_types_instead_of_raw_answer(self):
+        self.session.policy_adaptation_types = [
+            "Economic incentives", "Public services", "Information/education",
+        ]
+        self.session.pending_mitigation_measure = (
+            "Economic incentives, public services and information/education. All 3 "
+            "Proposed changes: Economic incentives, public services and information/education. All 3"
+        )
+
+        summary = run(self.service._generate_guided_summary(self.session))
+
+        self.assertIn(
+            "**Measure:** Economic incentives, Public services, Information/education",
+            summary,
+        )
+        self.assertNotIn("All 3", summary)
+        self.assertNotIn("Proposed changes:", summary)
+
     def test_population_review_commands_bypass_general_input_quality(self):
         self.service._handle_other_nav_action = AsyncMock(return_value=None)
         self.service._common_user_input_quality_response = AsyncMock(
@@ -939,6 +957,69 @@ class MitigationGuidedFlowTests(unittest.TestCase):
         self.assertIn("<strong>Low-income households</strong>", response.bot_message)
         self.assertIn("Skip remaining pathways", [option.label for option in response.options])
         self.assertEqual(self.session.mitigation_revision_stage, "benefit_pathway")
+
+    def test_pathway_prompt_uses_confirmed_policy_types_instead_of_raw_answer(self):
+        self.session.policy_adaptation_types = [
+            "Economic incentives", "Public services", "Information/education",
+        ]
+        self.session.pending_mitigation_measure = (
+            "Economic incentives, public services and information/education. All 3 "
+            "Proposed changes: Economic incentives, public services and information/education. All 3"
+        )
+
+        response = self.service._request_mitigation_dg_pathway(
+            "session-1", self.session, ["Age range: >65"],
+        )
+
+        self.assertIn(
+            "<strong>Economic incentives, Public services, Information/education</strong>",
+            response.bot_message,
+        )
+        self.assertNotIn("All 3", response.bot_message)
+        self.assertNotIn("Proposed changes:", response.bot_message)
+
+    def test_plain_language_skip_bypasses_pathway_clarification(self):
+        self.session.mitigation_target_population = ["Age range: >65"]
+        self.service._request_mitigation_dg_pathway(
+            "session-1", self.session, ["Age range: >65"],
+        )
+        self.service._guided_text_review = AsyncMock(
+            side_effect=AssertionError("A skip request must not be reviewed as pathway text")
+        )
+        self.service._start_mitigation_policy_effect_review = AsyncMock(
+            return_value=ChatResponse(
+                session_id="session-1", step="mitigation_policy_effect_review",
+                bot_message="Next step", session=self.session.summary(),
+            )
+        )
+
+        response = run(self.service._handle_mitigation_dg_input(
+            "session-1", self.session, "Skip this step please",
+        ))
+
+        self.assertEqual(response.step, "mitigation_policy_effect_review")
+        self.assertEqual(
+            self.session.mitigation_dg_benefit_explanations["Age range: >65"],
+            "User skipped providing this pathway.",
+        )
+        self.service._guided_text_review.assert_not_awaited()
+
+    def test_plain_language_skip_routes_to_current_step_action(self):
+        self.session.phase = "policy_adaptation_group_pathway_input"
+        self.session.mitigation_revision_stage = None
+        self.assertEqual(
+            self.service._resolve_plain_language_skip(self.session, "Skip this step please"),
+            "Skip benefit pathway",
+        )
+        self.assertEqual(
+            self.service._resolve_plain_language_skip(self.session, "Skip all groups please"),
+            "Skip all groups",
+        )
+        self.session.phase = "policy_adaptation_question"
+        self.assertEqual(
+            self.service._resolve_plain_language_skip(self.session, "I want to skip this question"),
+            "Skip this question",
+        )
 
     def test_disadvantaged_group_review_shows_each_supported_pathway(self):
         groups = [
