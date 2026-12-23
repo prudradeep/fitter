@@ -14,6 +14,42 @@ def run(coro):
 
 
 class MitigationGuidedFlowTests(unittest.TestCase):
+    def test_adopted_group_extractor_ignores_invented_group(self):
+        message = "Low-income renters benefit from reduced heating costs."
+        extraction = {"add": [
+            {"group": "Low-income renters", "benefit": "reduced heating costs"},
+            {"group": "socially vulnerable populations", "benefit": "reduced heating costs"},
+        ]}
+        with patch(
+            "app.services.chat_mitigation_creation_guided.ask_llm_chat",
+            AsyncMock(return_value=json.dumps(extraction)),
+        ):
+            groups = run(self.service._extract_mitigation_beneficiary_groups(message))
+        self.assertEqual([item["group"] for item in groups], ["Low-income renters"])
+
+    def test_adopted_group_review_accepts_natural_group_and_benefit(self):
+        self.session.mitigation_target_population = ["tenants"]
+        self.service._extract_affected_population_edits = AsyncMock(return_value={"add": [], "remove": []})
+        self.service._extract_mitigation_beneficiary_groups = AsyncMock(return_value=[{
+            "group": "low-income renters",
+            "benefit": "the measure reduces their heating costs",
+        }])
+        self.service._validate_added_mitigation_dg = AsyncMock(return_value={
+            "clear": True, "relevant": True, "normalized_group": "low-income renters",
+        })
+        self.service._guided_text_review = AsyncMock(return_value={"clear": True})
+
+        error = run(self.service._apply_mitigation_beneficiary_edits(
+            self.session, "Low-income renters benefit because the measure reduces their heating costs."
+        ))
+
+        self.assertEqual(error, "")
+        self.assertEqual(self.session.mitigation_target_population, ["tenants", "low-income renters"])
+        self.assertEqual(
+            self.session.mitigation_dg_benefit_explanations["low-income renters"],
+            "the measure reduces their heating costs",
+        )
+
     def setUp(self):
         self.service = object.__new__(ChatService)
         self.service.invalid_message = "Invalid selection"
@@ -164,6 +200,19 @@ class MitigationGuidedFlowTests(unittest.TestCase):
 
         self.assertEqual(response.step, "new_policy_target_population_review")
         self.assertEqual(self.session.new_policy_target_population, ["Older adults"])
+
+    def test_optional_group_entry_preserves_natural_benefit_sentence(self):
+        message = "Low-income renters benefit because the proposal reduces their heating costs."
+        self.service._apply_mitigation_beneficiary_edits = AsyncMock(return_value="")
+
+        response = run(self.service._handle_new_policy_target_population_add(
+            "session-1", self.session, message
+        ))
+
+        self.assertEqual(response.step, "new_policy_target_population_review")
+        self.service._apply_mitigation_beneficiary_edits.assert_awaited_once_with(
+            self.session, message
+        )
 
     def test_proposal_group_review_accepts_combined_free_text_edits(self):
         self.session.new_policy_target_population = ["General Population", "Tenants"]

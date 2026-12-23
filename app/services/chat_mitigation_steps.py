@@ -1813,7 +1813,11 @@ class ChatMitigationStepsMixin:
                 session_id, session, error_reason="Name a group or choose Skip adding groups."
             )
         entry = message.strip()
-        if not re.match(r"^add\b", entry, re.I):
+        is_group_list = (
+            len(entry.split()) <= 8
+            and not re.search(r"[.!?;:]|\b(?:because|benefit|benefits|helps|reduces|lowers|faces|affected|struggles|enables|provides)\b", entry, re.I)
+        )
+        if is_group_list and not re.match(r"^add\b", entry, re.I):
             entry = f"Add {entry}"
         error = await self._apply_mitigation_beneficiary_edits(session, entry)
         if error:

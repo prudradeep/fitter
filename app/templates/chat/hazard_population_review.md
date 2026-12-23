@@ -17,5 +17,6 @@ Choose **Confirm affected groups** if the groups and reflections look right, or 
 Examples:
 
 - `Remove General Population`
-- `Add low-income renters, elderly adults`
+- `Please leave tenants out of the list`
+- `Elderly adults face higher heating costs that strain their fixed incomes`
 - `Remove tenants and add households with utility arrears`

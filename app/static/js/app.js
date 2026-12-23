@@ -2640,7 +2640,13 @@ function placeholderForStep(step, options = [], session = appState.currentSessio
       return "Select a hazard above, or type the hazard name...";
     }
     if (step === "socio_demographic_review") {
-      return "Type what to add, remove, or revise, or select Confirm & Continue to mitigation...";
+      return "Describe a group and its effect, or say which group to remove...";
+    }
+    if (step === "new_policy_target_population_review") {
+      return "Describe a group and its benefit, or say which group to remove...";
+    }
+    if (step === "new_policy_target_population_add") {
+      return "Name a group, or describe how the proposal benefits it...";
     }
     if (step === "mitigation_choice") {
       return "Choose a mitigation measure option...";
@@ -2664,7 +2670,10 @@ function placeholderForStep(step, options = [], session = appState.currentSessio
       return "Ask about this mitigation, or start evaluation...";
     }
     if (step === "custom_hazard_group_review") {
-      return "Type a group to remove, or add/edit an affected group...";
+      return "Describe a group and its effect, or say which group to remove...";
+    }
+    if (step === "mitigation_additional_dg_review") {
+      return "Describe a group and its effect, or say which group to remove...";
     }
     if (step === "custom_hazard_summary_review") {
       return "Describe how the generated summary should be revised...";
@@ -2682,7 +2691,10 @@ function placeholderForStep(step, options = [], session = appState.currentSessio
     add_dgs: "Choose socio-demographic options...",
     hazards: "Type the hazard you want to add...",
     custom_hazard_mechanism_input: "Describe the process or change causing the hazard...",
-    custom_hazard_group_review: "Type a group to remove, or add/edit an affected group...",
+    custom_hazard_group_review: "Describe a group and its effect, or say which group to remove...",
+    mitigation_additional_dg_review: "Describe a group and its effect, or say which group to remove...",
+    new_policy_target_population_review: "Describe a group and its benefit, or say which group to remove...",
+    new_policy_target_population_add: "Name a group, or describe how the proposal benefits it...",
     custom_hazard_profile_reason: "Explain how this hazard affects the added group...",
     custom_hazard_summary_review: "Describe how the generated summary should be revised...",
     mitigation: "Ask a mitigation question or continue the plan...",
@@ -3859,7 +3871,7 @@ function setInputMode(mode = "text", step = "", options = [], session = appState
   );
   const effectiveMode = mode === "options_only"
     ? mode
-    : hasPendingCustomProfileReason(session) || isNewHazardEntry
+    : step === "socio_demographic_review" || hasPendingCustomProfileReason(session) || isNewHazardEntry
       ? "textarea"
       : mode;
   appState.inputMode = effectiveMode;

@@ -1,4 +1,5 @@
 import asyncio
+import json
 import unittest
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -24,6 +25,144 @@ async def _unavailable(*args, **kwargs):
 
 
 class CustomHazardValidationTests(unittest.TestCase):
+    def test_extractor_drops_group_not_named_by_user(self):
+        service = ChatService.__new__(ChatService)
+        message = (
+            "Tenants living in energy-inefficient buildings face higher heating costs. "
+            "Households dependent on fossil fuel heating face rising fuel prices."
+        )
+        extracted = {"add": [
+            {"group": "tenants living in energy-inefficient buildings", "effect": "higher heating costs"},
+            {"group": "households dependent on fossil fuel heating", "effect": "rising fuel prices"},
+            {"group": "socially vulnerable populations", "effect": "energy poverty"},
+        ]}
+        with patch(
+            "app.services.chat_custom_hazard_population_steps.ask_llm_chat",
+            AsyncMock(return_value=json.dumps(extracted)),
+        ):
+            additions = _run(service._extract_mitigation_group_additions(message))
+        self.assertEqual([item["group"] for item in additions], [
+            "tenants living in energy-inefficient buildings",
+            "households dependent on fossil fuel heating",
+        ])
+
+    def test_bare_group_name_extracts_without_add_keyword(self):
+        service = ChatService.__new__(ChatService)
+        additions = _run(service._extract_mitigation_group_additions("elderly adults"))
+        self.assertEqual(additions, [{"group": "elderly adults", "effect": ""}])
+
+    def test_custom_hazard_add_group_with_effect_returns_to_review(self):
+        service = ChatService.__new__(ChatService)
+        session = ChatSession(
+            phase="custom_hazard_group_review",
+            accepted_custom_hazard="Heating costs increase",
+            custom_hazard={"raw_text": "Heating costs increase", "affected_groups": [], "added_affected_groups": []},
+        )
+        service._extract_mitigation_group_additions = AsyncMock(return_value=[
+            {"group": "elderly adults", "effect": "higher heating costs strain fixed incomes"}
+        ])
+        service._validate_custom_affected_group_reason = AsyncMock(return_value={"valid": True})
+        service._generate_affected_population_reflection = AsyncMock(return_value="Higher costs strain fixed incomes.")
+
+        response = _run(service._handle_custom_hazard_population_review(
+            "session-1", session, "Add elderly adults because higher heating costs strain fixed incomes"
+        ))
+
+        self.assertEqual(response.step, "custom_hazard_group_review")
+        self.assertEqual(response.input_mode, "textarea")
+        self.assertEqual(session.custom_hazard["affected_groups"][0]["group"], "elderly adults")
+        self.assertEqual(session.custom_hazard["affected_groups"][0]["reason"], "higher heating costs strain fixed incomes")
+
+    def test_custom_hazard_bare_group_asks_for_effect(self):
+        service = ChatService.__new__(ChatService)
+        session = ChatSession(
+            phase="custom_hazard_group_review",
+            accepted_custom_hazard="Heating costs increase",
+            custom_hazard={"raw_text": "Heating costs increase", "affected_groups": [], "added_affected_groups": []},
+        )
+        service._extract_affected_population_edits = AsyncMock(return_value={"add": ["elderly adults"], "remove": []})
+        service._extract_mitigation_group_additions = AsyncMock(return_value=[{"group": "elderly adults", "effect": ""}])
+
+        response = _run(service._handle_custom_hazard_population_review(
+            "session-1", session, "elderly adults"
+        ))
+
+        self.assertEqual(response.step, "custom_hazard_profile_reason")
+        self.assertEqual(session.custom_hazard["pending_profile_reason_group"], "elderly adults")
+
+    def test_custom_hazard_natural_removal_request(self):
+        service = ChatService.__new__(ChatService)
+        existing = {"group": "elderly adults", "reason": "Higher costs", "source": "user_added"}
+        session = ChatSession(
+            phase="custom_hazard_group_review",
+            accepted_custom_hazard="Heating costs increase",
+            custom_hazard={"raw_text": "Heating costs increase", "affected_groups": [existing], "added_affected_groups": [existing]},
+        )
+        service._extract_affected_population_edits = AsyncMock(return_value={"add": [], "remove": ["elderly adults"]})
+        service._extract_mitigation_group_additions = AsyncMock(return_value=[])
+
+        _run(service._handle_custom_hazard_population_review(
+            "session-1", session, "Please take elderly adults off the list"
+        ))
+
+        self.assertEqual(session.custom_hazard["affected_groups"], [])
+
+    def test_mitigation_free_text_group_effect_extraction(self):
+        service = ChatService.__new__(ChatService)
+        with patch(
+            "app.services.chat_custom_hazard_population_steps.ask_llm_chat",
+            AsyncMock(return_value='{"add": [{"group": "elderly adults", "effect": "higher heating costs strain fixed incomes"}]}'),
+        ):
+            additions = _run(service._extract_mitigation_group_additions(
+                "Elderly adults should be included as heating costs strain their fixed incomes."
+            ))
+        self.assertEqual(additions, [{
+            "group": "elderly adults",
+            "effect": "higher heating costs strain fixed incomes",
+        }])
+
+    def test_mitigation_group_and_effect_in_one_message(self):
+        service = ChatService.__new__(ChatService)
+        session = ChatSession(
+            phase="mitigation_additional_dg_review",
+            selected_hazard="Heating costs increase",
+            pending_affected_population_profiles=[],
+        )
+        service._extract_mitigation_group_additions = AsyncMock(return_value=[
+            {"group": "elderly adults", "effect": "higher heating costs strain fixed incomes"}
+        ])
+        service._extract_affected_population_edits = AsyncMock(return_value={"add": [], "remove": []})
+        service._validate_custom_affected_group_reason = AsyncMock(return_value={"valid": True})
+        service._generate_affected_population_reflection = AsyncMock(return_value="Higher costs strain fixed incomes.")
+
+        response = _run(service._handle_mitigation_additional_dg_review(
+            "session-1", session, "Please add elderly adults; higher heating costs strain their fixed incomes."
+        ))
+
+        self.assertEqual(response.step, "mitigation_additional_dg_review")
+        self.assertEqual(response.input_mode, "textarea")
+        self.assertEqual(session.pending_affected_population_profiles[0]["name"], "elderly adults")
+        self.assertEqual(session.pending_affected_population_profiles[0]["explanation"], "higher heating costs strain fixed incomes")
+
+    def test_mitigation_group_without_effect_asks_clarification(self):
+        service = ChatService.__new__(ChatService)
+        session = ChatSession(
+            phase="mitigation_additional_dg_review",
+            selected_hazard="Heating costs increase",
+            pending_affected_population_profiles=[],
+        )
+        service._extract_mitigation_group_additions = AsyncMock(return_value=[
+            {"group": "elderly adults", "effect": ""}
+        ])
+        service._extract_affected_population_edits = AsyncMock(return_value={"add": [], "remove": []})
+
+        response = _run(service._handle_mitigation_additional_dg_review(
+            "session-1", session, "Please add elderly adults"
+        ))
+
+        self.assertEqual(response.step, "mitigation_additional_dg_reason")
+        self.assertIn("elderly adults", response.bot_message)
+
     def test_generic_groups_are_not_extracted(self):
         with patch.object(validator, "ask_llm_chat", _unavailable):
             result = _run(
@@ -1822,12 +1961,24 @@ class CustomHazardValidationTests(unittest.TestCase):
                 "Add vulnerable households",
             )
         )
-        self.assertTrue(
+        self.assertFalse(
             service._should_check_common_user_input_quality(
                 session,
                 "Please reconsider these results",
             )
         )
+        self.assertFalse(service._should_check_common_user_input_quality(
+            session,
+            "Tenants living in energy-inefficient buildings face higher heating costs and energy poverty.",
+        ))
+        service._check_user_input_quality = AsyncMock(return_value={
+            "valid": False, "reason": "The text is too short to determine intent."
+        })
+        self.assertIsNone(_run(service._common_user_input_quality_response(
+            "session-1", session,
+            "Tenants living in energy-inefficient buildings face higher heating costs and energy poverty.",
+        )))
+        service._check_user_input_quality.assert_not_awaited()
 
         self.assertFalse(
             service._should_check_common_user_input_quality(

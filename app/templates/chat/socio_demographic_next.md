@@ -3,6 +3,7 @@ Choose **Confirm & Continue to mitigation** if the groups and explanations look 
 Examples:
 
 - `Remove General Population`
-- `Add low-income renters, elderly adults`
+- `Tenants in energy-inefficient buildings face higher heating costs`
+- `Please leave tenants out of the list`
 - `Remove tenants and add households with utility arrears`
 - `Revise elderly adults: loss of access to essential mobility services`

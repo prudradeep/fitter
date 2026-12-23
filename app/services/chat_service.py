@@ -450,8 +450,7 @@ class ChatService(
                 current_session_id, session, clean_message
             )
 
-        # Route explicit affected-group edits before the generic input-quality
-        # check and grounded-question handler can treat them as questions.
+        # Route affected-group statements before the generic input-quality check.
         if session.phase == "socio_demographic_review":
             selected_action = exact_option_label(clean_message, SOCIO_DEMOGRAPHIC_OPTIONS)
             if selected_action is None:
@@ -459,7 +458,11 @@ class ChatService(
                 is_reason_edit = bool(
                     re.match(r"^(?:revise|edit)\s+.+?:\s*.+$", clean_message, re.I)
                 )
-                if population_edits.get("add") or population_edits.get("remove") or is_reason_edit:
+                is_question = bool(re.match(
+                    r"^\s*(?:what|why|how|where|when|who|which|can|could|does|do|is|are|tell me|explain)\b",
+                    clean_message, re.I,
+                )) or "?" in clean_message
+                if population_edits.get("add") or population_edits.get("remove") or is_reason_edit or (clean_message and not is_question):
                     session.hazard_qa_active = False
                     self._start_mitigation_additional_dg_review(
                         current_session_id, session
@@ -925,20 +928,9 @@ class ChatService(
             "custom_hazard_population_review",
             "custom_hazard_group_review",
         }:
-            population_edits = self._parse_custom_affected_group_edit_message(
-                clean_message
-            )
-            if population_edits.get("add") or population_edits.get("remove"):
-                # The population-review handler validates parsed group labels and
-                # routes additions to the group-specific impact-reason step.
-                return False
-            state = (
-                session.custom_hazard
-                if isinstance(session.custom_hazard, dict)
-                else {}
-            )
-            if state.get("awaiting_group_add"):
-                return False
+            # Review text can describe additions or removals without command words.
+            # Let the review handler classify the edit and validate its group/effect.
+            return False
         if session.phase in {
             "add_hazard_evidence_input",
             "add_hazard_evidence",
@@ -1179,6 +1171,7 @@ class ChatService(
             ),
             options=SOCIO_DEMOGRAPHIC_LISTING_OPTIONS,
             session=session.summary(),
+            input_mode="textarea",
             error=False,
         )
 
@@ -1268,6 +1261,7 @@ class ChatService(
             ),
             options=SOCIO_DEMOGRAPHIC_LISTING_OPTIONS,
             session=session.summary(),
+            input_mode="textarea",
             error=False,
         )
 

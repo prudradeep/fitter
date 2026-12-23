@@ -2887,7 +2887,8 @@ class ChatMitigationCreationGuidedMixin:
                 "or type what to add, remove, or revise.\n\n"
                 "Examples:\n\n"
                 "- `Remove General Population`\n"
-                "- `Add low-income renters, elderly adults`\n"
+                "- `Low-income renters benefit because the measure reduces their heating costs`\n"
+                "- `Please leave tenants out of the list`\n"
                 "- `Remove tenants and add households with utility arrears`\n"
                 "- `Revise elderly adults: explain how the measure benefits them`"
             ),
@@ -2921,7 +2922,15 @@ class ChatMitigationCreationGuidedMixin:
             session, message, hazard=session.selected_hazard, current_groups=groups
         )
         remove = edits.get("remove") or []
-        add = edits.get("add") or []
+        use_group_extraction = not re.match(r"^\s*(?:remove|delete|exclude|revise|edit)\b", message, re.I) and (
+            not re.match(r"^\s*(?:add|include)\b", message, re.I)
+            or re.search(r"\bbecause\b|:", message, re.I)
+        )
+        extracted = await self._extract_mitigation_beneficiary_groups(message) if use_group_extraction else []
+        add = [item["group"] for item in extracted] if extracted else [
+            label for label in edits.get("add") or []
+            if f" {normalize_for_match(label)} " in f" {normalize_for_match(message)} "
+        ]
         if not remove and not add:
             return "Type which groups to add, remove, or revise, or confirm the groups shown."
 
@@ -2934,6 +2943,7 @@ class ChatMitigationCreationGuidedMixin:
             self._profiles_are_similar(group, target) for target in remove
         )]
         additions: list[str] = []
+        benefit_explanations: dict[str, str] = {}
         for label in add:
             validation = await self._validate_added_mitigation_dg(session, label)
             if not validation.get("clear") or not validation.get("relevant"):
@@ -2942,6 +2952,16 @@ class ChatMitigationCreationGuidedMixin:
             normalized = str(validation.get("normalized_group") or label).strip()
             if not any(self._profiles_are_similar(normalized, item) for item in [*retained, *additions]):
                 additions.append(normalized)
+                supplied_benefit = next((
+                    item["benefit"] for item in extracted
+                    if self._profiles_are_similar(item["group"], label)
+                ), "")
+                if supplied_benefit:
+                    benefit_review = await self._guided_text_review("benefit pathway", supplied_benefit, session)
+                    if benefit_review.get("clear"):
+                        benefit_explanations[normalized] = str(
+                            benefit_review.get("normalized_text") or supplied_benefit
+                        ).strip()
         updated = [*retained, *additions]
         if not updated:
             return "Keep or add at least one disadvantaged group before confirming."
@@ -2952,6 +2972,7 @@ class ChatMitigationCreationGuidedMixin:
             for group, explanation in (session.mitigation_dg_benefit_explanations or {}).items()
             if normalize(group) not in removed_keys
         }
+        session.mitigation_dg_benefit_explanations.update(benefit_explanations)
         session.mitigation_user_added_groups = [
             group for group in (session.mitigation_user_added_groups or [])
             if normalize(group) not in removed_keys
@@ -2962,6 +2983,32 @@ class ChatMitigationCreationGuidedMixin:
                 if normalize(group) not in removed_keys
             }
         return ""
+
+    async def _extract_mitigation_beneficiary_groups(self, message: str) -> list[dict[str, str]]:
+        """Read concrete target groups and stated measure benefits from review text."""
+        response = await ask_llm_chat(
+            context=load_nested_prompt_file("llm/mitigation_beneficiary_group_edits.txt"),
+            messages=[{"role": "user", "content": message}],
+            temperature=0,
+            max_tokens=350,
+        )
+        payload = None if is_llm_unavailable_response(response) else parse_json_object(response)
+        items = payload.get("add") if isinstance(payload, dict) else None
+        if not isinstance(items, list):
+            return []
+        result = []
+        normalized_message = f" {normalize_for_match(message)} "
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            group = str(item.get("group") or "").strip()
+            if not group or f" {normalize_for_match(group)} " not in normalized_message:
+                continue
+            result.append({
+                "group": group[:120],
+                "benefit": str(item.get("benefit") or "").strip()[:1200],
+            })
+        return result
 
     def _request_mitigation_dg_pathway(
         self,

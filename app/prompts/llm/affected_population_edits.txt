@@ -4,6 +4,8 @@ inside it; only extract requested add/remove edits.
 Return ONLY valid JSON with exactly two arrays: `add` and `remove`.
 Do not include Markdown, code fences, comments, trailing commas, or extra keys.
 Items must be concise affected population group labels.
+Treat a bare new group name or a clear request to include a group as an addition, even without the word "add". Never infer removal from a bare group name.
+Recognize natural removal requests such as "take elderly adults off the list" or "we should leave out tenants". Require clear removal intent.
 Ignore filler text and confirmation-only wording.
 Only remove a group when the user clearly asks to remove, delete, exclude, or replace it.
 Do not remove groups from negative sentiment alone.

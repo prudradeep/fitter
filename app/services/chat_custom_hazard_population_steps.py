@@ -166,11 +166,15 @@ class ChatCustomHazardPopulationStepsMixin:
                 session.pending_affected_population_profiles = profiles
                 return self._mitigation_additional_dg_review_step(session_id, session)
 
+        additions = await self._extract_mitigation_group_additions(message)
         edits = await self._extract_affected_population_edits(
             session, message, hazard=session.selected_hazard
         )
         remove_items = edits.get("remove", [])
-        add_items = edits.get("add", [])
+        add_items = [item["group"] for item in additions] if additions else [
+            group for group in edits.get("add", [])
+            if f" {normalize_for_match(group)} " in f" {normalize_for_match(message)} "
+        ]
         if not remove_items and not add_items:
             return self._mitigation_additional_dg_review_step(
                 session_id,
@@ -183,16 +187,39 @@ class ChatCustomHazardPopulationStepsMixin:
                 str(item.get("name") or item.get("profile") or ""), target
             ) for target in remove_items)
         ]
+        starting_profile_count = len(profiles)
         queued: list[str] = []
+        invalid_labels: list[str] = []
         for label in add_items:
             cleaned = self._clean_affected_group_label(label)
             label_error = self._custom_affected_group_label_error(cleaned)
             if label_error:
-                session.pending_affected_population_profiles = profiles
-                return self._mitigation_additional_dg_review_step(session_id, session, label_error)
+                invalid_labels.append(label_error)
+                continue
             if not any(self._profiles_are_similar(
                 str(item.get("name") or item.get("profile") or ""), cleaned
             ) for item in profiles) and normalize(cleaned) not in {normalize(item) for item in queued}:
+                supplied_reason = next((
+                    item["effect"] for item in additions
+                    if self._profiles_are_similar(item["group"], cleaned)
+                ), "")
+                if supplied_reason:
+                    review = await self._validate_custom_affected_group_reason(
+                        session, cleaned, supplied_reason
+                    )
+                    if review is None or review["valid"]:
+                        reflection = await self._generate_affected_population_reflection(
+                            session, cleaned, supplied_reason
+                        )
+                        profiles.append({
+                            "name": cleaned,
+                            "profile": cleaned,
+                            "explanation": supplied_reason,
+                            "reflection": reflection,
+                            "source": "user_review",
+                            "variable_name": "user_review_affected_population",
+                        })
+                        continue
                 queued.append(cleaned)
         session.pending_affected_population_profiles = profiles
         if queued:
@@ -202,9 +229,58 @@ class ChatCustomHazardPopulationStepsMixin:
             return self._mitigation_additional_dg_reason_step(session_id, session)
         if not profiles:
             return self._mitigation_additional_dg_review_step(
-                session_id, session, "At least one affected population group is required."
+                session_id, session, invalid_labels[0] if invalid_labels else "At least one affected population group is required."
             )
-        return self._mitigation_additional_dg_review_step(session_id, session)
+        return self._mitigation_additional_dg_review_step(
+            session_id, session,
+            invalid_labels[0] if invalid_labels and len(profiles) == starting_profile_count and not remove_items else None,
+        )
+
+    async def _extract_mitigation_group_additions(self, message: str) -> list[dict[str, str]]:
+        """Extract groups and optional impact explanations from free-form review edits."""
+        fallback = re.match(
+            r"^\s*(?:please\s+)?(?:add|include)\s+(.+?)\s+because\s+(.+?)\s*[.!?]?\s*$",
+            message, re.IGNORECASE,
+        )
+        if fallback:
+            return [{
+                "group": fallback.group(1).strip(),
+                "effect": fallback.group(2).strip(),
+            }]
+        bare_group = message.strip().strip("`*_#.- ")
+        if (
+            bare_group
+            and len(bare_group.split()) <= 5
+            and re.fullmatch(r"[\w\s'-]+", bare_group)
+            and not re.search(
+                r"\b(?:add|include|please|remove|delete|exclude|omit|drop|take|off|leave|out|revise|edit|confirm|continue|face|faces|affected|because|should|want|need)\b",
+                bare_group, re.I,
+            )
+        ):
+            return [{"group": bare_group, "effect": ""}]
+        response = await ask_llm_chat(
+            context=load_nested_prompt_file("llm/mitigation_group_additions.txt"),
+            messages=[{"role": "user", "content": message}],
+            temperature=0,
+            max_tokens=350,
+        )
+        if is_llm_unavailable_response(response):
+            return []
+        parsed = parse_json_object(response) or {}
+        items = parsed.get("add") if isinstance(parsed, dict) else None
+        if not isinstance(items, list):
+            return []
+        additions = []
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            group = self._clean_affected_group_label(str(item.get("group") or ""))
+            effect = re.sub(r"\s+", " ", str(item.get("effect") or "")).strip()
+            normalized_group = normalize_for_match(group)
+            normalized_message = normalize_for_match(message)
+            if group and normalized_group and f" {normalized_group} " in f" {normalized_message} ":
+                additions.append({"group": group, "effect": effect[:1200]})
+        return additions
 
     def _mitigation_additional_dg_reason_step(
         self, session_id: str, session: ChatSession, error_reason: str | None = None
@@ -341,6 +417,7 @@ class ChatCustomHazardPopulationStepsMixin:
                 step="custom_hazard_group_review",
                 bot_message=message,
                 options=HAZARD_POPULATION_REVIEW_OPTIONS,
+                input_mode="textarea",
                 error=bool(error_reason),
             )
         return ChatResponse(
@@ -349,6 +426,7 @@ class ChatCustomHazardPopulationStepsMixin:
             bot_message=message,
             options=HAZARD_POPULATION_REVIEW_OPTIONS,
             session=session.summary(),
+            input_mode="textarea",
             error=bool(error_reason),
         )
 
@@ -475,18 +553,30 @@ class ChatCustomHazardPopulationStepsMixin:
                 state["next_action"] = CustomHazardAction.VALIDATE.value
                 return await self._route_custom_hazard_next_action(session_id, session)
 
-            conversational_edits = self._parse_custom_affected_group_edit_message(message)
-            remove_items = conversational_edits.get("remove", [])
-            add_items = conversational_edits.get("add", [])
+            edits = await self._extract_affected_population_edits(
+                session, message,
+                current_groups=[str(group.get("group") or "") for group in state.get("affected_groups") or [] if isinstance(group, dict)],
+            )
+            remove_items = edits.get("remove", [])
+            additions = await self._extract_mitigation_group_additions(message)
+            add_items = [item["group"] for item in additions] if additions else [
+                group for group in edits.get("add", [])
+                if f" {normalize_for_match(group)} " in f" {normalize_for_match(message)} "
+            ]
             if remove_items or add_items:
+                valid_add_items = []
+                invalid_labels = []
                 for group in add_items:
                     group_error = self._custom_affected_group_label_error(group)
                     if group_error:
-                        return self._custom_hazard_population_review_step(
-                            session_id,
-                            session,
-                            error_reason=group_error,
-                        )
+                        invalid_labels.append(group_error)
+                    else:
+                        valid_add_items.append(group)
+                add_items = valid_add_items
+                if invalid_labels and not add_items and not remove_items:
+                    return self._custom_hazard_population_review_step(
+                        session_id, session, error_reason=invalid_labels[0]
+                    )
                 for target in remove_items:
                     removal_error = self._remove_custom_affected_group(state, target)
                     if removal_error:
@@ -496,15 +586,39 @@ class ChatCustomHazardPopulationStepsMixin:
                             error_reason=removal_error,
                         )
                 if add_items:
-                    state["pending_profile_reason_group"] = add_items[0]
-                    state["pending_profile_reason_queue"] = add_items[1:]
+                    pending = []
+                    for group in add_items:
+                        if self._custom_affected_group_matches(state, group):
+                            continue
+                        effect = next((
+                            item["effect"] for item in additions
+                            if self._profiles_are_similar(item["group"], group)
+                        ), "")
+                        if effect:
+                            review = await self._validate_custom_affected_group_reason(
+                                session, group, effect
+                            )
+                            if review is None or review["valid"]:
+                                reflection = await self._generate_affected_population_reflection(
+                                    session, group, effect
+                                )
+                                added_group = normalize_custom_group(group, effect)
+                                added_group["reflection"] = reflection
+                                state.setdefault("added_affected_groups", []).append(added_group)
+                                state.setdefault("affected_groups", []).append(added_group)
+                                continue
+                        pending.append(group)
+                    if not pending:
+                        return self._custom_hazard_population_review_step(session_id, session)
+                    state["pending_profile_reason_group"] = pending[0]
+                    state["pending_profile_reason_queue"] = pending[1:]
                     state["awaiting_group_add"] = False
                     transition_custom_hazard(session, ChatPhase.CUSTOM_HAZARD_PROFILE_REASON)
                     return self._custom_hazard_response(
                         session_id=session_id,
                         session=session,
                         step="custom_hazard_profile_reason",
-                        bot_message=f"How does this hazard affect '{add_items[0]}'?",
+                        bot_message=f"How does this hazard affect '{pending[0]}'?",
                         options=CUSTOM_HAZARD_PROFILE_REASON_OPTIONS,
                         input_mode="textarea",
                         error=False,
@@ -595,7 +709,11 @@ class ChatCustomHazardPopulationStepsMixin:
                     error=False,
                 )
 
-            if ":" in message:
+            if ":" in message and any(
+                isinstance(group, dict) and self._profiles_are_similar(
+                    str(group.get("group") or ""), message.split(":", 1)[0].strip()
+                ) for group in state.get("affected_groups") or []
+            ):
                 group_label, reason = [part.strip() for part in message.split(":", 1)]
                 matched_group = next(
                     (
@@ -673,14 +791,6 @@ class ChatCustomHazardPopulationStepsMixin:
                         input_mode="textarea",
                         error=False,
                     )
-
-            if self._custom_affected_group_matches(state, message):
-                removal_error = self._remove_custom_affected_group(state, message)
-                return self._custom_hazard_population_review_step(
-                    session_id,
-                    session,
-                    error_reason=removal_error,
-                )
 
         if action in {
             normalize("Continue"),
