@@ -14,6 +14,23 @@ def run(coro):
 
 
 class MitigationGuidedFlowTests(unittest.TestCase):
+    def test_adaptation_preview_uses_reviewed_hazard_groups(self):
+        self.session.selected_hazard = "Higher electricity bills"
+        self.session.socio_demographic_profiles = ["Removed group", "Original group"]
+        self.session.additional_dgs = ["Added group"]
+        self.session.hazard_profiles = {
+            "HIGHER ELECTRICITY BILLS": [
+                {"name": "Original group"},
+                {"name": "Added group", "source": "user_review"},
+            ]
+        }
+
+        section = self.service._adaptation_profiles_section(self.session)
+
+        self.assertIn("Original group", section)
+        self.assertIn("Added group", section)
+        self.assertNotIn("Removed group", section)
+
     def test_adopted_group_extractor_ignores_invented_group(self):
         message = "Low-income renters benefit from reduced heating costs."
         extraction = {"add": [

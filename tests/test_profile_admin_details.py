@@ -20,6 +20,25 @@ PROFILE = {
 
 
 class ProfileAdminDetailsTests(unittest.TestCase):
+    def test_mitigation_choices_match_displayed_predictive_hazards(self):
+        session = ChatSession(
+            hazards=["Visible hazard", "Protective-only hazard", "Another visible hazard"],
+            hazard_profiles={
+                "Visible hazard": [PROFILE],
+                "Protective-only hazard": [{
+                    "name": "Higher-income households",
+                    "explanation": "Protective predictor with lower odds of concern.",
+                }],
+                "Another visible hazard": [PROFILE],
+            },
+        )
+        service = ChatService.__new__(ChatService)
+
+        labels = [option.label for option in service._hazard_options(session)]
+
+        self.assertEqual(labels, ["Visible hazard", "Another visible hazard"])
+        self.assertNotIn("Protective-only hazard", format_hazards(session))
+
     def test_hazard_profile_markdown_hides_admin_details_for_non_admin(self):
         service = ChatService.__new__(ChatService)
         service.is_admin = False

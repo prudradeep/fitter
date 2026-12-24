@@ -46,6 +46,9 @@ def label_generated_claims(message: str) -> str:
             return match.group(0)
         if "evidence-basis-label" in body or _LABEL.search(body):
             return match.group(0)
+        if tag.casefold() == "li" and "<code" in body.casefold():
+            # Code-formatted list entries in workflow copy are input examples.
+            return match.group(0)
         if "<li" in body.casefold() or "<ul" in body.casefold() or "<ol" in body.casefold():
             return match.group(0)
         plain = html.unescape(_TAG.sub(" ", body))

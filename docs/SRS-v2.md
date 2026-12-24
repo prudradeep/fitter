@@ -24,7 +24,7 @@ deployments use `APP_MODE=client`, a SQLite `DATABASE_URL` such as
 `sqlite:///data/dr_transition.db`, and `SYNC_SERVER_URL` for central
 synchronization. The settings also define Ollama model `qwen3.5:4b`, embedding
 model `nomic-embed-text`, Ollama timeout `1200` seconds, upload/import/URL
-limits of `10 * 1024 * 1024` bytes, JSON body limit `1 * 1024 * 1024` bytes,
+limits of `100 * 1024 * 1024` bytes, JSON body limit `1 * 1024 * 1024` bytes,
 reranker timeout `60` seconds, NLI timeout `60` seconds, Eurostat timeout `20`
 seconds, Eurostat cache expiry `3` months, and sync interval `3600` seconds.
 [app/config.py :: Settings] [app/db/session.py :: engine_options]
@@ -214,6 +214,6 @@ LLM logs redact keys named authorization, api_key, apikey, access_token, refresh
 ## Acceptance Criteria
 
 1. A reviewer can trace every requirement in this SRS to one or more cited functions or constants. [this file]
-2. Running the app with default settings uses local Ollama model `qwen3.5:4b`, local backend port `8000`, upload limit `10 MB`, and sync disabled. [app/config.py :: Settings] [packaging/windows/config/default.config.json]
+2. Running the app with default settings uses local Ollama model `qwen3.5:4b`, local backend port `8000`, upload limit `100 MB`, and sync disabled. [app/config.py :: Settings] [packaging/windows/config/default.config.json]
 3. Creating a mitigation measure and answering evaluation questions produces persisted `UserMitigationMeasure` and `UserQuestionResponse` rows. [app/services/chat_mitigation_creation_storage.py :: _store_mitigation_measure()] [app/services/chat_mitigation_creation_storage.py :: _store_question_response()]
 4. Requesting `/api/sessions/{session_key}/report?scope=current` returns a PDF if a current or latest mitigation measure exists for that session. [app/routes/api.py :: export_mitigation_report()] [app/services/report_export.py :: mitigation_report_pdf()]

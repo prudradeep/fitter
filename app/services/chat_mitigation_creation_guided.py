@@ -228,9 +228,36 @@ class ChatMitigationCreationGuidedMixin:
         return sources
 
     @staticmethod
-    def _adaptation_profiles_section(session: ChatSession) -> str:
-        groups = list(dict.fromkeys(str(group).strip() for group in
-                                   (session.socio_demographic_profiles or []) if str(group).strip()))
+    def _reviewed_hazard_group_names(session: ChatSession) -> list[str]:
+        selected = normalize_for_match(session.selected_hazard or session.accepted_custom_hazard or "")
+        profiles = session.hazard_profiles or {}
+        reviewed = next(
+            (items for hazard, items in profiles.items()
+             if normalize_for_match(str(hazard)) == selected),
+            None,
+        ) if selected else None
+        if reviewed is not None:
+            source = [reviewed] if isinstance(reviewed, str) else list(reviewed)
+            names = [
+                str(item.get("name") or item.get("profile") or "").strip()
+                if isinstance(item, dict) else str(item).strip()
+                for item in source
+            ]
+        else:
+            names = [*(session.socio_demographic_profiles or []), *(session.additional_dgs or [])]
+        groups: list[str] = []
+        seen: set[str] = set()
+        for name in names:
+            clean = str(name).strip()
+            key = normalize_for_match(clean)
+            if key and key not in seen:
+                seen.add(key)
+                groups.append(clean)
+        return groups
+
+    @classmethod
+    def _adaptation_profiles_section(cls, session: ChatSession) -> str:
+        groups = cls._reviewed_hazard_group_names(session)
         if not groups:
             return ""
         lines = [f"- {group}" for group in groups]
@@ -1064,7 +1091,7 @@ class ChatMitigationCreationGuidedMixin:
                 sector=session.sector,
                 selected_policy=session.selected_context_policy,
                 hazard=session.selected_hazard or session.accepted_custom_hazard,
-                disadvantage_groups=session.socio_demographic_profiles,
+                disadvantage_groups=self._reviewed_hazard_group_names(session),
                 mechanism_suggestions=mechanism_suggestions,
                 new_policy_interpretation=new_policy_interpretation,
                 user_added_policy=bool(policy and policy.source == "user"),
@@ -3556,8 +3583,10 @@ class ChatMitigationCreationGuidedMixin:
     async def _validate_added_mitigation_dg(self, session: ChatSession, group: str) -> dict[str, object]:
         response = await ask_llm_chat(
             context=(
-                "Check whether a proposed disadvantaged group is specific and plausibly "
-                "affected by the selected hazard. Return JSON only: "
+                "Check whether a proposed target group names a recognizable population "
+                "(including gender, age, or any occupation) and is plausibly affected by "
+                "the selected hazard. Short labels such as women, men, pensioners, maids, "
+                "and bus drivers are valid group names; assess relevance separately. Return JSON only: "
                 '{"clear":true,"relevant":true,"normalized_group":"...","reason":"","clarification_question":""}.'
             ),
             messages=[{"role": "user", "content": (

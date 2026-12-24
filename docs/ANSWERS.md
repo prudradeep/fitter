@@ -20,7 +20,7 @@ Partial provenance exists during ingestion and retrieval: documents/chunks store
 
 ## Accepted evidence file formats and size limits?
 
-Evidence upload accepts `.pdf`, `.docx`, `.md`, and `.txt`; the default upload size limit is `10 * 1024 * 1024` bytes, reported as 10 MB in errors. [app/routes/api.py :: _allowed_evidence_file()] [app/config.py :: Settings] [app/services/knowledge_base.py :: KnowledgeBaseService.ingest_file()]
+Evidence upload accepts `.pdf`, `.docx`, `.md`, and `.txt`; the default upload size limit is `100 * 1024 * 1024` bytes, reported as 100 MB in errors. [app/routes/api.py :: _allowed_evidence_file()] [app/config.py :: Settings] [app/services/knowledge_base.py :: KnowledgeBaseService.ingest_file()]
 
 ## Exact Windows paths of session log files?
 

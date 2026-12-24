@@ -454,7 +454,7 @@ server {
     listen 80;
     server_name your-domain.example;
 
-    client_max_body_size 50m;
+    client_max_body_size 101m;
 
     location / {
         proxy_pass http://127.0.0.1:8000;

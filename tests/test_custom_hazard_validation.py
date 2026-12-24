@@ -25,6 +25,21 @@ async def _unavailable(*args, **kwargs):
 
 
 class CustomHazardValidationTests(unittest.TestCase):
+    def test_open_ended_population_group_names_are_valid(self):
+        service = ChatService.__new__(ChatService)
+        for group in (
+            "women", "men", "pensioners", "bus drivers", "auto rickshaw drivers",
+            "truck drivers", "maids", "servants", "domestic workers",
+        ):
+            with self.subTest(group=group):
+                self.assertIsNone(service._custom_affected_group_label_error(group))
+        for topic in ("electricity price", "coal plant closure", "energy poverty"):
+            with self.subTest(topic=topic):
+                self.assertIn(
+                    "does not look like an affected population group",
+                    service._custom_affected_group_label_error(topic),
+                )
+
     def test_extractor_drops_group_not_named_by_user(self):
         service = ChatService.__new__(ChatService)
         message = (

@@ -1727,37 +1727,12 @@ class ChatCustomHazardGroundingMixin:
                 "such as low-income households, rural residents, tenants, older adults, "
                 "or workers in a specific sector."
             )
-        if self._is_invalid_user_text(label) or len(compact) < 4:
+        if self._is_invalid_user_text(label) or len(compact) < 3:
             return "Please add a meaningful affected population group."
 
-        population_terms = {
-            "adults",
-            "businesses",
-            "citizens",
-            "communities",
-            "community",
-            "consumers",
-            "drivers",
-            "employees",
-            "families",
-            "farmers",
-            "firms",
-            "households",
-            "landlords",
-            "miners",
-            "owners",
-            "patients",
-            "people",
-            "population",
-            "renters",
-            "residents",
-            "students",
-            "suppliers",
-            "tenants",
-            "users",
-            "workers",
-        }
-        non_population_terms = {
+        # Reject clear topics and outcomes, while allowing open-ended demographic
+        # and occupation names such as women, pensioners, or auto rickshaw drivers.
+        non_population_endings = {
             "bill",
             "bills",
             "closure",
@@ -1787,18 +1762,13 @@ class ChatCustomHazardGroundingMixin:
             "transition",
             "unemployment",
         }
-        words = set(normalized.split())
-        if words & population_terms:
-            return None
-        if words & non_population_terms:
+        words = normalized.split()
+        if words and words[-1] in non_population_endings:
             return (
                 f"'{label}' does not look like an affected population group. "
-                "Please add a group of people, households, workers, communities, firms, or residents affected by the hazard."
+                "Please name the people or organizations affected by the hazard."
             )
-        return (
-            f"'{label}' does not look like an affected population group. "
-            "Please add a group of people, households, workers, communities, firms, or residents affected by the hazard."
-        )
+        return None
 
     @classmethod
     def _first_generic_affected_group(cls, groups: object) -> str:

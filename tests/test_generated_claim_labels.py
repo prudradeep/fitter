@@ -20,6 +20,13 @@ def test_question_and_instruction_are_not_claims():
     assert label_generated_claims(message) == message
 
 
+def test_code_formatted_input_example_is_not_labelled():
+    message = markdown_to_html(
+        "Examples:\n\n- `Low-income renters benefit because the measure reduces their heating costs`"
+    )
+    assert "[Inferred]" not in label_generated_claims(message)
+
+
 def test_existing_label_is_not_duplicated():
     message = (
         "<p>The report identifies higher costs for rural drivers. "

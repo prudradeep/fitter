@@ -119,9 +119,9 @@ class Settings(BaseSettings):
 
     faiss_index_path: str = "data/knowledge.faiss"
     enable_english_translation: bool = True
-    max_upload_bytes: int = 10 * 1024 * 1024
-    max_session_import_bytes: int = 10 * 1024 * 1024
-    max_url_ingest_bytes: int = 10 * 1024 * 1024
+    max_upload_bytes: int = 100 * 1024 * 1024
+    max_session_import_bytes: int = 100 * 1024 * 1024
+    max_url_ingest_bytes: int = 100 * 1024 * 1024
     max_json_bytes: int = 1 * 1024 * 1024
     knowledge_chunk_size: int = Field(default=1200, ge=1)
     knowledge_chunk_overlap: int = Field(default=180, ge=0)

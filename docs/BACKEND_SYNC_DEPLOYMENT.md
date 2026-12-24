@@ -487,7 +487,7 @@ server {
     listen 443 ssl http2;
     server_name your-sync-host.example;
 
-    client_max_body_size 50m;
+    client_max_body_size 101m;
 
     location / {
         proxy_pass http://127.0.0.1:8000;

@@ -28,6 +28,7 @@ from app.models import (
 )
 from app.schemas import Option
 from app.services.chat_formatters import (
+    _hazard_has_displayable_profiles,
     evidence_is_provided,
     hazard_names,
     normalize_markdown_text,
@@ -98,6 +99,7 @@ class ChatHazardCatalogMixin:
             for hazard in hazard_names(session)
             if normalize(hazard) not in additional_keys
             and normalize(hazard) not in custom_keys
+            and _hazard_has_displayable_profiles(session, hazard)
         ]
 
     @classmethod
